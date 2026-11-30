@@ -12,8 +12,11 @@ Per file (one mkvextract for all its SubRip tracks in spa/eng):
 A changed track replaces the old one in place through ocr_pass.remux (every other stream verified bit for bit).
 ASS tracks (anime fansubs, timed to their release) are not touched: subs_clean parses SRT only.
 Resumable: a file is skipped while its path and size match an ok line of subs_check.jsonl. Series first (small files).
+A copy refused for different stream hashes is not tried again until the file, this code or ffmpeg/mkvmerge change:
+Spider-Man: Brand New Day (28 GB) was rewritten four nights in a row (Nov 26th-29th, 2026). Other failures (a full
+or unplugged disk) are retried. It stays in subs_check_review.jsonl.
 """
-import json, os, re, signal, sqlite3, subprocess, sys, tempfile, time
+import hashlib, json, os, re, signal, sqlite3, subprocess, sys, tempfile, time
 
 import library_audit as la
 import ocr_pass
@@ -41,6 +44,23 @@ def targets(conn):
         if os.path.exists(p) and not file.startswith("."):   # .X.import.mkv: an import still in flight (Titane 10-31)
             out.append((kind, oid, p))
     return sorted(out, key=lambda x: (x[0] != "episode", os.path.getsize(x[2])))
+
+
+def fingerprint():
+    """The code and tools that decide whether a copy passes."""
+    h = hashlib.sha1()
+    for m in ("subs_check.py", "subs_clean.py", "sync_vad.py", "ocr_pass.py", "f6_series.py"):
+        h.update(open(os.path.join(HERE, m), "rb").read())
+    for cmd in (["ffmpeg", "-version"], ["mkvmerge", "--version"]):
+        h.update(subprocess.run(cmd, capture_output=True).stdout)
+    return h.hexdigest()
+
+
+def same_refusal(rec, path, fp):
+    """Was this exact file already refused, by this code and these tools, because the streams differ?"""
+    return (rec.get("status") == "FAILED" and (rec.get("error") or "").startswith(ocr_pass.f6.HASH_DIFF)
+            and rec.get("fp") == fp and rec["path"] == path
+            and (rec.get("size"), rec.get("mtime")) == (os.path.getsize(path), os.stat(path).st_mtime_ns))
 
 
 def worst(w):
@@ -148,15 +168,17 @@ def main(run, limit, match, ignore_window):
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     conn = sqlite3.connect(os.path.join(HERE, "media.db"))
-    done = set()
+    done, refused, fp = set(), {}, fingerprint()
     if os.path.exists(LOG):
         for l in open(LOG):
             r = json.loads(l)
+            refused[r["path"]] = r                 # the last record of each file decides
             # an "unfixed" verdict from the old ffsubsync windows is read once more with the VAD measure:
             # on 15 of them, 14 were in sync (PIPELINE_GAPS 10-31)
             if r["status"] in ("ok", "clean") and not ((r.get("sync") or {}).get("unfixed") and r.get("measure") != "vad"):
                 done.add((r["path"], r["size"]))
-    todo = [x for x in targets(conn) if (x[2], os.path.getsize(x[2])) not in done and (not match or re.search(match, x[2]))]
+    todo = [x for x in targets(conn) if (x[2], os.path.getsize(x[2])) not in done
+            and not same_refusal(refused.get(x[2], {}), x[2], fp) and (not match or re.search(match, x[2]))]
     conn.close()
     print(len(todo), "files to read", flush=True)
     if not run:
@@ -170,7 +192,7 @@ def main(run, limit, match, ignore_window):
         if stop:
             break
         n += 1
-        t0 = time.time()
+        t0, mtime = time.time(), os.stat(path).st_mtime_ns       # before: an edit while this runs must be read again
         rep, err = {}, None
         try:
             decisions, rep = check_file(path)
@@ -195,7 +217,7 @@ def main(run, limit, match, ignore_window):
         sync = rep.get("sync") or {}
         if not os.path.exists(path):              # renamed or replaced under us: nothing to record, next file
             continue
-        rec = {"path": path, "size": os.path.getsize(path), "status": status, "error": err, "ads": rep.get("ads"),
+        rec = {"path": path, "size": os.path.getsize(path), "mtime": mtime, "fp": fp, "status": status, "error": err, "ads": rep.get("ads"),
                "sync": {k: v for k, v in sync.items()}, "measure": "vad", "secs": round(time.time() - t0)}
         open(LOG, "a").write(json.dumps(rec, ensure_ascii=False) + "\n")
         if sync.get("unfixed") or status in ("FAILED", "ERROR"):

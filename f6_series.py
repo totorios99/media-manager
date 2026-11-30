@@ -117,6 +117,7 @@ def secs(tag):
 # A text subtitle is compared as the subtitle FILE it makes, not packet by packet: mkvmerge rewrites every ASS
 # block one byte shorter (Dragon Ball Super S01E28: 12816 packets, 170 -> 169 bytes) while the extracted .ass is
 # identical byte for byte. Same single read of the file: the text goes to temp files beside the hash output.
+HASH_DIFF = "stream hashes differ"      # subs_check reads this prefix to stop retrying
 TEXT_SUBS = {"ass": "ass", "ssa": "ass", "subrip": "srt"}
 
 
@@ -128,12 +129,38 @@ def drop_end_times(data):
     return re.sub(rb"^(Dialogue: [^,]*,[^,]*),[^,]*,", rb"\1,", data, flags=re.M)
 
 
+def codecs(path):
+    """{"0": "hevc", ...} by stream index."""
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=index,codec_name", "-of", "csv=p=0",
+                            path], capture_output=True, text=True).stdout.split()
+    return dict(c.split(",")[:2] for c in probe if "," in c)
+
+
+def parse_streamhash(text):
+    """The hashes, in order. ffmpeg <= 9.0 writes "0,v,MD5=<hash>"; 9.1 (Nov 24th, 2026) writes "#" header lines and
+    "0,  <size>, <hash>". Reading only the first form refused every remux from that day on."""
+    return [ln.split(",")[-1].strip().removeprefix("MD5=") for ln in text.splitlines()
+            if ln.strip() and not ln.startswith("#")]
+
+
+def hashes_differ(path, ids, tmp, out_ids):
+    """None when every kept stream is identical, raw or normalized. Otherwise the error: which tracks differ, or
+    which file gave no hashes (not the same thing: that one says nothing about the copy)."""
+    for normalize in (False, True):
+        a, b = stream_md5(path, ids, normalize), stream_md5(tmp, out_ids, normalize)
+        if not a or not b:
+            return "stream hashes unreadable: " + " and ".join(
+                n for n, h in (("original", a), ("copy", b)) if not h)
+        if a == b:
+            return None
+    codec = codecs(path)
+    return f"{HASH_DIFF}: " + ", ".join(f"track {i} ({codec.get(str(i), '?')})" for i, x, y in zip(ids, a, b) if x != y)
+
+
 def stream_md5(path, ids, normalize=False):
     """One md5 per id, in order: packets for video/audio/bitmap subs, the rendered file for text subs."""
     import hashlib, shutil, tempfile
-    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=index,codec_name", "-of", "csv=p=0",
-                            path], capture_output=True, text=True).stdout.split()
-    codec = dict(c.split(",")[:2] for c in probe if "," in c)
+    codec = codecs(path)
     packets = [i for i in ids if codec.get(str(i)) not in TEXT_SUBS]
     texts = [i for i in ids if codec.get(str(i)) in TEXT_SUBS]
     d = tempfile.mkdtemp(dir="/var/tmp")
@@ -150,8 +177,9 @@ def stream_md5(path, ids, normalize=False):
         subprocess.run(cmd, capture_output=True, text=True)
         res = {}
         if packets and os.path.exists(os.path.join(d, "packets.txt")):
-            got = [ln.split("=", 1)[1] for ln in open(os.path.join(d, "packets.txt")).read().split() if "MD5=" in ln]
-            res.update(zip(packets, got))
+            got = parse_streamhash(open(os.path.join(d, "packets.txt")).read())
+            if len(got) == len(packets):
+                res.update(zip(packets, got))
         for i in texts:
             f = os.path.join(d, f"{i}.sub")
             if os.path.exists(f):
@@ -221,12 +249,7 @@ def _check(path, info, tmp, rows):
     if chapters(path) != chapters(tmp):
         return "chapters differ"
     pairs = [(t["mkv_id"], i) for i, t in enumerate(order) if t["mkv_id"] is not None]
-    a, b = stream_md5(path, [p for p, _ in pairs]), stream_md5(tmp, [q for _, q in pairs])
-    if a and a != b:
-        a, b = stream_md5(path, [p for p, _ in pairs], True), stream_md5(tmp, [q for _, q in pairs], True)
-    if not a or a != b:
-        return "stream hashes differ"
-    return None
+    return hashes_differ(path, [p for p, _ in pairs], tmp, [q for _, q in pairs])
 
 
 def ffmpeg_copy(path, maps, ext_paths, labels, title, tmp):

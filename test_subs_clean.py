@@ -44,8 +44,8 @@ def test_mid_file_ad_removed_dialogue_kept():
     assert "SUBTITULOS" not in text and "DIFUNDE" not in text and "OpenSubtitles" not in text
     assert "google.com" in text, "a URL in dialogue is not an ad"
     assert "Traducido por mi madre" in text, "weak credit mid-file is dialogue"
-    assert "Fulano" not in text, "weak credit at the start is a credit"
-    assert len(kept) == 4, len(kept)
+    assert "Traducido por Fulano" in text, "a translator's credit stays"
+    assert len(kept) == 5, len(kept)
     print("test_mid_file_ad_removed_dialogue_kept OK")
 
 
@@ -53,13 +53,30 @@ def test_credit_block_loses_the_name_too():
     kept, removed = sc.strip_ads(sc.parse(
         "1\n00:00:05,000 --> 00:00:06,000\nHola\n\n"
         "2\n01:30:00,000 --> 01:30:02,000\nAdiós\n\n"
-        "3\n01:30:56,000 --> 01:30:58,000\nSubtitulada por\nBrielga / Alexcrist.\n"))
+        "3\n01:30:56,000 --> 01:30:58,000\nSincronizado por\nBrielga / Alexcrist.\n"))
     assert [t for _, _, t in kept] == ["Hola", "Adiós"], kept
-    kept, _ = sc.strip_ads(sc.parse(          # Roman Holiday: an hour past the film, F6 refused the remux
-        "1\n00:00:05,000 --> 00:00:06,000\nHola\n\n"
-        "2\n02:57:57,400 --> 02:58:09,841\nSubtítulos por Mötis Crüe\n"))
-    assert [t for _, _, t in kept] == ["Hola"], kept
+    # Roman Holiday: an hour past the film, F6 refused the remux
+    late = (10677.4, 10689.8, "Subtítulos por Mötis Crüe")
+    full = [(i * 30.0, i * 30.0 + 2, f"L{i}") for i in range(236)]               # a full track that ends at 1:57:32
+    assert sc.strip_ads(full + [late])[0] == full
+    assert sc.strip_ads(full + [late, (10690.0, 10692.0, "Traducido por Ana")])[0] == full      # both go
+    forced = full[::40]                                                         # few lines: the gap proves nothing
+    assert sc.strip_ads(forced + [late])[0] == forced + [late]
     print("test_credit_block_loses_the_name_too OK")
+
+
+def test_translator_credit_stays_unless_it_promotes():
+    def left(credit):
+        kept, removed = sc.strip_ads(sc.parse("1\n02:10:00,000 --> 02:10:02,000\nAdiós\n\n"
+                                              f"2\n02:24:52,000 --> 02:24:55,000\n{credit}\n"))
+        return [t for _, _, t in kept][1:], len(removed)
+    for c in ("Traducción de subtítulos por:\nMiguel Eduardo Reyes Aldasoro", "{\\an8}Traducción de subtítulos por:\nX",
+              "Subtítulos por JaimeAGN", "Subtitulada por:\nGelula/SDI", "Traducción por Ana"):
+        assert left(c) == ([c], 0), (c, left(c))
+    for c in ("TRADUCIDO POR @_elcurrete22_", "Subtítulos por aRGENTeaM\nwww.argenteam.net", "Subtítulos por OpenSubtitles",
+              "Subtítulos por Ana\nana@gmail.com", "Traducido por Aleath\nSincronizado por OverCraft"):
+        assert left(c)[0] == [], (c, left(c))
+    print("test_translator_credit_stays_unless_it_promotes OK")
 
 
 def test_urls_emails_and_team_credits_anywhere():
@@ -112,7 +129,7 @@ def test_fix_constant_offset_is_corrected_and_remeasured():
     p = _write("mm-test-off.srt", sc.shift(sc.parse(SRT), -1.93))
     r = sc.fix("media", p, _fake_measure(1.0))
     assert r["status"] == "ok" and r["action"].startswith("shift"), r
-    assert abs(r["offset"]) < 0.01 and r["ads"] == 5, r
+    assert abs(r["offset"]) < 0.01 and r["ads"] == 4, r
     assert "SUBTITULOS" not in r["text"]
     os.unlink(p)
     print("test_fix_constant_offset_is_corrected_and_remeasured OK")
@@ -340,6 +357,7 @@ if __name__ == "__main__":
     test_refit_from_windows_removes_a_small_linear_drift()
     test_mid_file_ad_removed_dialogue_kept()
     test_credit_block_loses_the_name_too()
+    test_translator_credit_stays_unless_it_promotes()
     test_urls_emails_and_team_credits_anywhere()
     test_cue_with_dialogue_keeps_dialogue()
     test_render_roundtrip_and_shift()

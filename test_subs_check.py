@@ -32,6 +32,58 @@ def test_embedded_ad_is_removed_in_place():
     print("test_embedded_ad_is_removed_in_place OK")
 
 
+def test_hash_refusal_is_not_retried_until_something_changes():
+    d = tempfile.mkdtemp()
+    f = os.path.join(d, "x.mkv")
+    open(f, "w").write("film")
+    rec = {"path": f, "size": 4, "mtime": os.stat(f).st_mtime_ns, "fp": "A", "status": "FAILED",
+           "error": "stream hashes differ: track 1 (aac)"}
+    assert sk.same_refusal(rec, f, "A")
+    assert not sk.same_refusal(rec, f, "B"), "new code or tools: try again"
+    assert not sk.same_refusal({k: v for k, v in rec.items() if k not in ("fp", "mtime")}, f, "A"), "old records are retried"
+    for err in ("mkvmerge rc=2 no space left", "stream hashes unreadable: copy", None):
+        assert not sk.same_refusal({**rec, "error": err}, f, "A"), err
+    assert not sk.same_refusal({**rec, "status": "ok"}, f, "A") and not sk.same_refusal({}, f, "A")
+    os.utime(f, ns=(1, 1))
+    assert not sk.same_refusal(rec, f, "A"), "same size, edited file: try again"
+    assert sk.fingerprint() == sk.fingerprint()
+    print("test_hash_refusal_is_not_retried_until_something_changes OK")
+
+
+def test_refused_file_is_left_out_of_the_next_run():
+    """Through main(): refused once, skipped on the second run, read again when the tools change."""
+    d = tempfile.mkdtemp()
+    f = os.path.join(d, "x.mkv")
+    open(f, "w").write("film")
+    names = ("LOG", "REVIEW", "targets", "check_file", "backup_retimed", "fingerprint")
+    real = {n: getattr(sk, n) for n in names}
+    remux, ismount, runs = ocr_pass.remux, os.path.ismount, []
+    sk.LOG, sk.REVIEW = os.path.join(d, "log.jsonl"), os.path.join(d, "review.jsonl")
+    sk.targets, sk.backup_retimed = (lambda conn: [("movie", 1, f)]), (lambda *a: [])
+    sk.check_file, sk.fingerprint = (lambda p: ([("x",)], {})), (lambda: "A")
+    ocr_pass.remux = lambda *a: runs.append(1) or "stream hashes differ: track 1 (aac)"
+    os.path.ismount = lambda p: True
+    real_run, sk.subprocess.run = sk.subprocess.run, lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="{}")
+    try:
+        sk.main(True, 0, None, True)
+        sk.main(True, 0, None, True)
+        assert len(runs) == 1, runs
+        sk.fingerprint = lambda: "B"
+        sk.main(True, 0, None, True)
+        assert len(runs) == 2, runs
+        sk.fingerprint = lambda: "C"                    # edited while it is being read: the refusal was of the old file
+        ocr_pass.remux = lambda *a: runs.append(1) or os.utime(f, ns=(5, 5)) or "stream hashes differ: track 1 (aac)"
+        sk.main(True, 0, None, True)
+        ocr_pass.remux = lambda *a: runs.append(1) or "stream hashes differ: track 1 (aac)"
+        sk.main(True, 0, None, True)
+        assert len(runs) == 4, runs
+    finally:
+        for n, v in real.items():
+            setattr(sk, n, v)
+        ocr_pass.remux, os.path.ismount, sk.subprocess.run = remux, ismount, real_run
+    print("test_refused_file_is_left_out_of_the_next_run OK")
+
+
 def test_ocr_remux_falls_back_to_ffmpeg_when_mkvmerge_retimes():
     d = tempfile.mkdtemp()
     ep = make_episode(d)
@@ -91,6 +143,8 @@ def test_retimed_track_is_backed_up_as_extracted():
 
 
 if __name__ == "__main__":
+    test_hash_refusal_is_not_retried_until_something_changes()
+    test_refused_file_is_left_out_of_the_next_run()
     test_retimed_track_is_backed_up_as_extracted()
     test_off_sync_is_reported_not_rewritten()
     test_embedded_ad_is_removed_in_place()

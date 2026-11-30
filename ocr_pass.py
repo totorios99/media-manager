@@ -180,11 +180,9 @@ def remux(path, info, decisions):
         err = f6.durations_differ(path, info["tracks"], tmp, new, list(zip(keep_ids, out_ids)))
         if err:
             return err
-        a, b = f6.stream_md5(path, keep_ids), f6.stream_md5(tmp, out_ids)
-        if a != b:
-            a, b = f6.stream_md5(path, keep_ids, True), f6.stream_md5(tmp, out_ids, True)
-        if not a or a != b:
-            return "stream hashes differ"
+        err = f6.hashes_differ(path, keep_ids, tmp, out_ids)
+        if err:
+            return err
         if f6.chapters(path) != f6.chapters(tmp):
             return "chapters differ"
         return None

@@ -31,10 +31,17 @@ LINK = re.compile(r"\bwww\.[\w-]+\.\w+\S*|https?://\S+|\b[\w.+-]+@[\w-]+\.[a-z]{
 def _link_only(line):
     return bool(LINK.search(line)) and len(re.findall(r"\w+", LINK.sub(" ", line))) <= 2
 # Credits lines that could be real dialogue: only at the very start or end of the file.
-WEAK = re.compile(r"traducc?id[oa] por|sincronizad[oa] por|subtitulad[oa] por|subt[ií]tulos por|"   # Roman Holiday
-                  r"edici[oó]n final por|corregid[oa] por|"                                         # Prison Break E14
+WEAK = re.compile(r"sincronizad[oa] por|edici[oó]n final por|corregid[oa] por|"                     # Prison Break E14
                   r"sync(?:hronized)? (?:and corrected )?by|\bresync\b", re.I)
+# A translator's credit is not an ad and stays (Antonio, 2026-11-30: Spider-Man's "Traducción de subtítulos por: ...").
+# It still goes at the edges when the same cue carries a site, an address or an @handle, or when it sits far past the
+# last line of a full track (Roman Holiday: an hour past the film, F6 refused the remux). A forced track has few
+# lines, so a long gap before its credit means nothing.
+TRANSLATOR = re.compile(r"traducc?id[oa] por|traducci[oó]n por|subtitulad[oa] por|subt[ií]tulos por", re.I)
+HANDLE = re.compile(r"(?<!\w)@\w")
 EDGE_S = 90
+STRAY_S = 1800
+FULL_TRACK = 200      # cues
 
 
 def decode(raw):
@@ -78,12 +85,14 @@ def strip_ads(cues):
     """-> (kept, removed). A cue loses only the lines that match; if dialogue is left in
     the same cue it stays. removed = [(start, line)] so the caller can log what went."""
     end = cues[-1][1] if cues else 0
-    kept, removed = [], []
+    kept, removed, last = [], [], None
     for a, b, text in cues:
         edge = a < EDGE_S or a > end - EDGE_S
-        # a credit block spans lines ("Subtitulada por:" / "Gelula/SDI"): the name
+        stray = len(cues) >= FULL_TRACK and last is not None and a - last > STRAY_S
+        promo = STRONG.search(text) or LINK.search(text) or HANDLE.search(text)
+        # a credit block spans lines ("Sincronizado por:" / a name): the name
         # would survive a line filter, so at the edges the whole cue goes
-        if edge and WEAK.search(text):
+        if edge and (WEAK.search(text) or (TRANSLATOR.search(text) and (promo or stray))):
             removed.extend((a, ln.strip()) for ln in text.split("\n"))
             continue
         keep = []
@@ -95,6 +104,7 @@ def strip_ads(cues):
         # the ad's companion line ("-DIFUNDE LA PALABRA-") matches too; bare dashes do not
         if any(l.strip(" -–—") for l in keep):
             kept.append((a, b, "\n".join(keep).strip()))
+            last = b                          # a removed credit does not shorten the gap for the next one
     return kept, removed
 
 

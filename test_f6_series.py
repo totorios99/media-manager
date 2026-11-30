@@ -53,6 +53,25 @@ def test_remux_in_place_drops_french_and_keeps_the_rest():
     print("test_remux_in_place_drops_french_and_keeps_the_rest OK")
 
 
+def test_streamhash_formats_and_unreadable_hashes():
+    old = "0,v,MD5=aaa\n1,a,MD5=bbb\n"                             # ffmpeg 9.0
+    new = "#format: stream checksums\n#hash: MD5\n#extradata 0,   45, ccc\n0,   1434, aaa\n1,  17300, bbb\n"   # 9.1
+    assert f6.parse_streamhash(old) == f6.parse_streamhash(new) == ["aaa", "bbb"]
+    assert f6.parse_streamhash("") == []
+    d = tempfile.mkdtemp()
+    ep = make_episode(d)
+    assert all(len(h) == 32 for h in f6.stream_md5(ep, [0, 1])) and len(f6.stream_md5(ep, [0, 1])) == 2
+    real = f6.stream_md5
+    try:
+        f6.stream_md5 = lambda p, ids, normalize=False: []           # nothing to compare is never a pass
+        assert f6.hashes_differ(ep, [0, 1], ep, [0, 1]) == "stream hashes unreadable: original and copy"
+        f6.stream_md5 = lambda p, ids, normalize=False: ["a", "b"] if ids == [0, 1] else ["a", "x"]
+        assert f6.hashes_differ(ep, [0, 1], ep, [0, 2]) == "stream hashes differ: track 1 (aac)"
+    finally:
+        f6.stream_md5 = real
+    print("test_streamhash_formats_and_unreadable_hashes OK")
+
+
 def test_refused_plan_leaves_the_original_alone():
     d = tempfile.mkdtemp()
     ep = make_episode(d)
@@ -67,7 +86,7 @@ def test_refused_plan_leaves_the_original_alone():
         err = f6.remux_verified(ep, rows)
     finally:
         f6.stream_md5 = real
-    assert err == "stream hashes differ", err
+    assert err.startswith("stream hashes differ: track 0 (h264), track 1 (aac)"), err      # names what changed
     assert (os.path.getsize(ep), os.path.getmtime(ep)) == (size, mtime)
     assert not [f for f in os.listdir(d) if f.endswith(".f6-tmp")]
     print("test_refused_plan_leaves_the_original_alone OK")
@@ -147,6 +166,7 @@ def test_mark_clean_after_propedit_too():
 
 if __name__ == "__main__":
     test_mark_clean_after_propedit_too()
+    test_streamhash_formats_and_unreadable_hashes()
     test_remux_in_place_drops_french_and_keeps_the_rest(); test_refused_plan_leaves_the_original_alone(); test_downloads_busy()
     test_recycle_never_overwrites()
     test_end_times_do_not_decide_but_text_and_starts_do()

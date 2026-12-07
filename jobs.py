@@ -312,7 +312,12 @@ def encode_checks(src, out, props=video_props):
     (sdv, str_, ssz), (odv, otr, osz) = props(src), props(out)
     if sdv is not None and odv is None:
         return False, f"Dolby Vision lost (source profile {sdv})"
-    if str_ != otr:
+    # Dolby Vision profile 5 sources often declare no transfer at all; HandBrake then writes the full P5 set
+    # (IPT-C2 matrix, BT.2020, PQ, full range) into the Matroska Colour element. That labels the same picture
+    # better, it does not change it (On Stranger Tides, job 2115, 2026-12-04). Only "none -> PQ" with the same
+    # DV profile kept passes; any other transfer change still fails.
+    p5_labelled = sdv is not None and odv == sdv and str_ in (None, "unknown") and otr == "smpte2084"
+    if str_ != otr and not p5_labelled:
         return False, f"HDR transfer changed: {str_} -> {otr}"
     if osz >= ssz:
         return False, f"encode is not smaller ({osz} >= {ssz} bytes)"
@@ -336,6 +341,14 @@ if __name__ == "__main__":
     assert not encode_checks("s", "o", fake({"s": (8, "smpte2084", 40), "o": (None, "smpte2084", 20)}))[0]
     assert not encode_checks("s", "o", fake({"s": (None, "smpte2084", 40), "o": (None, "bt709", 20)}))[0]
     assert not encode_checks("s", "o", fake({"s": (None, "bt709", 40), "o": (None, "bt709", 41)}))[0]
+    # DV P5 with no declared transfer: PQ label added by HandBrake is fine, nothing else is
+    assert encode_checks("s", "o", fake({"s": (5, None, 40), "o": (5, "smpte2084", 20)})) == (True, "ok")
+    assert encode_checks("s", "o", fake({"s": (5, "unknown", 40), "o": (5, "smpte2084", 20)})) == (True, "ok")
+    assert not encode_checks("s", "o", fake({"s": (5, None, 40), "o": (5, "bt709", 20)}))[0]
+    assert not encode_checks("s", "o", fake({"s": (None, None, 40), "o": (None, "smpte2084", 20)}))[0]
+    assert not encode_checks("s", "o", fake({"s": (5, None, 40), "o": (8, "smpte2084", 20)}))[0]
+    assert not encode_checks("s", "o", fake({"s": (5, None, 40), "o": (None, "smpte2084", 20)}))[0]
+    assert not encode_checks("s", "o", fake({"s": (5, None, 40), "o": (5, "smpte2084", 41)}))[0]
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         log = os.path.join(d, "job-1.log")

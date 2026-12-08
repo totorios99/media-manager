@@ -20,7 +20,7 @@ CHECK = 10
 # PERIOD_MIN, at the end of each block counted from midnight (02:40-03:00, 05:40-06:00, ...). MM_REST="180/20".
 PERIOD_MIN, REST_MIN = (int(x) for x in os.environ.get("MM_REST", "180/20").split("/"))
 ROOT_BINARIES = {"python", "python3", "uv", "uvx", "ffmpeg", "HandBrakeCLI", "mkvmerge"}   # not shells or grep that merely mention a job
-HEAVY = re.compile(r"f6_series\.py|ocr_pass\.py|subs_check\.py|dbz_rm_subs\.py|ffsubsync|pgsrip|subs_variant_pass\.py|pan=mono\|c0=FC|subs_queue\.py|HandBrakeCLI|mkvmerge (.* )?-o ")
+HEAVY = re.compile(r"f6_series\.py|ocr_pass\.py|subs_check\.py|dbz_rm_subs\.py|ffsubsync|pgsrip|subs_variant_pass\.py|pan=mono\|c0=FC|subs_queue\.py|compare\.py|HandBrakeCLI|mkvmerge (.* )?-o ")
 
 
 def env():

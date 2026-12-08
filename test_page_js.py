@@ -16,7 +16,8 @@ HTML = "static/index.html"
 # throws before it ever asks for /api/movies.
 REQUIRED = ["toast", "oops", "modal", "barFor", "tierOf", "resOf", "inRes",
             "inBucket", "paintTabs", "paintGrid", "TIER", "INFLIGHT",
-            "KIND_LABEL", "MOVIES", "SHOWS", "JOBS"]
+            "KIND_LABEL", "MOVIES", "SHOWS", "JOBS", "CMP", "compareHtml", "paintCompare",
+            "runCompare", "approveCompare", "openScene", "paintScene", "cmpPlay", "liveCompareJob"]
 
 
 def main():
@@ -26,7 +27,7 @@ def main():
 
     for name in REQUIRED:
         declared = re.search(
-            rf"^\s*(?:function\s+{name}\b|(?:const|let|var)\s+{name}\b)|"
+            rf"^\s*(?:(?:async\s+)?function\s+{name}\b|(?:const|let|var)\s+{name}\b)|"
             rf"(?:const|let|var)\s+[^;\n]*\b{name}\s*=", js, re.M)
         assert declared, f"{name} is used but never declared"
 

@@ -7,6 +7,7 @@ import shutil
 import re
 import shlex
 import signal
+import sys
 import sqlite3
 import threading
 import time
@@ -21,6 +22,7 @@ import urllib.error
 import urllib.request
 
 import commands
+import compare
 import graft
 import jobs
 import scan
@@ -400,6 +402,11 @@ def _reconcile_staging():
         conn.close()
 
 
+# Jobs that only read the owner's file and write elsewhere: their outcome never changes the owner's status, and
+# the owner's output_file is not theirs to delete (a compare dying must not leave Raiders in 'error').
+NO_OWNER_STATE = ("sample", "compare")
+
+
 def _reap_stale_jobs():
     """Recover jobs left 'running' by a crash/power-loss. A job that finished
     while the server was down has an EXIT: marker in its log — _poll_and_finalize
@@ -415,12 +422,13 @@ def _reap_stale_jobs():
                 now = _now()
                 kind, oid = _job_owner_kind_id(job)
                 conn.execute("UPDATE jobs SET status='failed', finished_at=? WHERE id=?", (now, job["id"]))
-                _set_owner_status(conn, kind, oid, "error")
+                if job["kind"] not in NO_OWNER_STATE:
+                    _set_owner_status(conn, kind, oid, "error")
                 conn.commit()
                 job = dict(conn.execute("SELECT * FROM jobs WHERE id=?", (r["id"],)).fetchone())
             # propedit's output_file is the source itself; there is no partial
             # output to clear and removing it would destroy the only copy
-            if job and job["status"] == "failed" and job["kind"] not in ("sample", "propedit"):
+            if job and job["status"] == "failed" and job["kind"] not in NO_OWNER_STATE + ("propedit",):
                 kind, oid = _job_owner_kind_id(job)
                 owner = _owner_info(conn, kind, oid)
                 if owner and owner["output_file"]:
@@ -1022,6 +1030,102 @@ def delete_sample(movie_id: int, file: str):
         os.remove(path)
     except FileNotFoundError:
         pass
+    return {"ok": True}
+
+
+# ---------- compare original vs encode (Antonio 2026-12-08) ----------
+# Stills and clips of both versions at the same timestamps, on request, in /var/tmp; approving or discarding the
+# comparison deletes them. Nothing here touches the library: compare.py reads the two files and writes under its ROOT.
+
+def _compare_original(m):
+    """The pre-encode file _delete_original moved to .recycle/Movies/<folder>/ (graft.recycled_copy looks in
+    .recycle/<folder>, Radarr's layout, and would not find it). Largest video, dotfiles (partial encodes) ignored."""
+    d = os.path.join(graft.RECYCLE, "Movies", m["folder"])
+    try:
+        cands = [os.path.join(d, f) for f in os.listdir(d)
+                 if not f.startswith(".") and f.lower().endswith((".mkv", ".mp4", ".m4v"))]
+    except OSError:
+        return None
+    return max(cands, key=os.path.getsize) if cands else None
+
+
+def _compare_sources(conn, movie_id):
+    """(movie, original, encode, reason). reason is None when a comparison is possible."""
+    m = _movie_or_404(conn, movie_id)
+    if not conn.execute("SELECT 1 FROM jobs WHERE movie_id=? AND kind='encode' AND status='verified'",
+                        (movie_id,)).fetchone():
+        return m, None, None, "no verified encode"
+    if m["output_file"] or m["status"] != "clean":
+        return m, None, None, "encode not finalized yet"
+    orig = _compare_original(m)
+    if not orig:
+        return m, None, None, "original not in .recycle/Movies"
+    if not m["duration"]:
+        return m, None, None, "duration unknown; rescan the title"
+    enc = os.path.join(MEDIA_ROOT, m["folder"], m["file"] or "")
+    if not m["file"] or not os.path.exists(enc):
+        return m, None, None, "encoded file missing"
+    return m, orig, enc, None
+
+
+@app.get("/api/movies/{movie_id}/compare")
+def get_compare(movie_id: int):
+    conn = get_db()
+    try:
+        _m, _o, _e, reason = _compare_sources(conn, movie_id)
+    finally:
+        conn.close()
+    return {"available": reason is None, "reason": reason, "manifest": compare.load_manifest(movie_id)}
+
+
+@app.post("/api/movies/{movie_id}/compare")
+def start_compare(movie_id: int, body: dict = None):
+    times = [float(t) for t in ((body or {}).get("times") or []) if isinstance(t, (int, float))]
+    conn = get_db()
+    try:
+        m, orig, enc, reason = _compare_sources(conn, movie_id)
+        if reason:
+            raise HTTPException(409, reason)
+        if conn.execute("SELECT 1 FROM jobs WHERE movie_id=? AND status IN ('running','queued')",
+                        (movie_id,)).fetchone():
+            raise HTTPException(409, "a job is already running or queued for this movie")
+        argv = [sys.executable, os.path.join(BASE_DIR, "compare.py"), "run", str(movie_id), orig, enc,
+                str(m["duration"])]
+        if times:
+            argv.append(",".join(f"{t:.2f}" for t in times))
+        busy = conn.execute(f"SELECT id FROM jobs WHERE status='running' AND {_LANE_SQL[_lane('compare')]} LIMIT 1").fetchone()
+        job_id = jobs.start_job(conn, "compare", shlex.join(argv), LOG_DIR, movie_id=movie_id,
+                                cpu_quota=_current_quota(conn), queued=bool(busy))
+        return {"job_id": job_id, "queued": bool(busy)}
+    finally:
+        conn.close()
+
+
+@app.get("/api/movies/{movie_id}/compare/file")
+def get_compare_file(movie_id: int, name: str):
+    man = compare.load_manifest(movie_id)
+    if os.path.basename(name) != name or not compare.NAME_RE.match(name) or not man \
+            or name not in compare.manifest_files(man):
+        raise HTTPException(400, "not a comparison file")
+    path = os.path.join(compare.workdir(movie_id), name)
+    if not os.path.exists(path):
+        raise HTTPException(404, "comparison file not found")
+    mt = "image/png" if name.endswith(".png") else "image/jpeg" if name.endswith(".jpg") else "video/mp4"
+    return FileResponse(path, media_type=mt)
+
+
+@app.delete("/api/movies/{movie_id}/compare")
+def delete_compare(movie_id: int):
+    """Approve or discard: either way the comparison goes. Only /var/tmp/mm-compare/<int id> -- the path is built
+    from the integer, never from anything the client sent -- and never the original or the encode."""
+    conn = get_db()
+    try:
+        if conn.execute("SELECT 1 FROM jobs WHERE movie_id=? AND kind='compare' AND status IN ('running','queued')",
+                        (movie_id,)).fetchone():
+            raise HTTPException(409, "comparison still running")
+    finally:
+        conn.close()
+    shutil.rmtree(compare.workdir(movie_id), ignore_errors=True)
     return {"ok": True}
 
 
@@ -1786,8 +1890,8 @@ def _poll_and_finalize(conn, job_id):
     if not job:
         return None
     job = dict(job)
-    if job["kind"] == "sample":
-        # samples have no owner state to advance; just close out the job row
+    if job["kind"] in NO_OWNER_STATE:
+        # samples and comparisons have no owner state to advance; just close out the job row
         if job["status"] == "done":
             conn.execute("UPDATE jobs SET status='verified' WHERE id=?", (job_id,))
             conn.commit()
@@ -1817,7 +1921,7 @@ def _cancel_job(conn, job):
                      (now, job["id"]))
     else:
         conn.execute("DELETE FROM jobs WHERE id=?", (job["id"],))
-    if job["kind"] != "sample":
+    if job["kind"] not in NO_OWNER_STATE:
         kind, oid = _job_owner_kind_id(job)
         owner = _owner_info(conn, kind, oid)
         # same reason as the reaper: for propedit output_file is the source

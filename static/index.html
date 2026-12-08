@@ -321,6 +321,34 @@
     font:12px var(--mono); padding:7px 14px; }
   #livewarn:empty { display:none; }
 
+  /* ---------- compare original vs encode ---------- */
+  .cmp { border:1px solid var(--bd); border-radius:10px; background:var(--p1); padding:14px 16px; }
+  .cmphead { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .cmphead .sp { flex:1; }
+  .cmphead input { width:260px; max-width:100%; font-family:var(--mono); }
+  .cmpnote { font:11px var(--mono); color:var(--faint); margin-top:8px; }
+  .cmpwarn { font:11px var(--mono); color:var(--shr); margin-top:8px; }
+  .cmpgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; margin-top:12px; }
+  .cmpcard { border:1px solid var(--bd); border-radius:8px; background:var(--in1); padding:6px; cursor:pointer; }
+  .cmpcard:hover, .cmpcard:focus-visible { border-color:var(--acc); }
+  .cmpcard .pair { display:grid; grid-template-columns:1fr 1fr; gap:4px; }
+  .cmpcard img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:4px; background:var(--p3); display:block; }
+  .cmpcard .meta { display:flex; justify-content:space-between; font:11px var(--mono); color:var(--mut); margin-top:6px; }
+  .cmpcard .meta .bad { color:var(--err); }
+  .mpanel.wide { max-width:min(1800px,96vw); max-height:94vh; }
+  .cmpbar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .cmpbar .btn.on { color:var(--tx); border-color:var(--acc); }
+  .cmpbar input[type=range] { flex:1; min-width:140px; }
+  .cmpsbs { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:10px; }
+  .cmpsbs figure { margin:0; }
+  .cmpsbs figcaption, .cmpab .tag { font:600 10px var(--mono); letter-spacing:.1em; color:var(--faint); }
+  .cmpsbs img, .cmpsbs video { width:100%; display:block; border-radius:4px; background:#000; }
+  .cmpab { position:relative; overflow:auto; max-height:76vh; margin-top:10px; cursor:pointer; }
+  .cmpab img { width:100%; display:block; border-radius:4px; background:#000; }
+  .cmpab.full img { width:auto; max-width:none; }
+  .cmpab .tag { position:absolute; top:8px; left:8px; background:var(--scrim); color:var(--tx); padding:3px 7px; border-radius:4px; }
+  @media (max-width:700px) { .cmpsbs { grid-template-columns:1fr; } }
+
   /* toast */
   #toasts { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); z-index:60; display:flex; flex-direction:column; gap:8px; width:min(480px,92vw); }
   .toast { background:var(--p2); border:1px solid var(--errBd); border-radius:8px; padding:10px 14px; font:12px var(--mono); color:var(--err); cursor:pointer; word-break:break-word; }
@@ -431,7 +459,7 @@ const resOf = m => {
 // height-only copy of that rule here rated every 3840x1608 scope 4K against
 // the 1080p bar. Null when the row has no bitrate -- then there is no bar.
 const barFor = m => (m.quality || {}).cap || null;
-const KIND_LABEL = { remux: 'Quick Remux', encode: 'Heavy Encode', sample: 'Sample' };
+const KIND_LABEL = { remux: 'Quick Remux', encode: 'Heavy Encode', sample: 'Sample', compare: 'Compare' };
 const INFLIGHT = ['cleaning', 'encoding', 'working'];
 
 function toast(msg, isError) {
@@ -550,6 +578,7 @@ let TRACKSTATE = null;   // {audio:[], subs:[]} while a detail page is open
 let TRACK_BASE = 'movies';  // 'movies' | 'episodes' -- which API the track editor writes to
 let TRACK_ID = null;        // owner id (movie or episode) for the open track editor
 let SELRF = null, SAMPLES = [], CURID = null, VIDEOTRACK = null;
+let CMP = null;               // {available, reason, manifest} for the open movie's original-vs-encode comparison
 const WATCHING = new Map();    // job id -> what to refresh when it finishes; cleared on navigation
 let DASHSIG = '';              // last painted dashboard signature
 let CURSHOWID = null;   // set while a show/episode page is open (movie CURID stays null there)
@@ -998,6 +1027,7 @@ async function renderDetail(id) {
   const data = await api(`/api/movies/${id}`).catch(e => { page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; throw e; });
   const m = data.movie;
   SAMPLES = await api(`/api/movies/${id}/samples`).catch(() => []);
+  CMP = await api(`/api/movies/${id}/compare`).catch(() => null);
   TRACK_BASE = 'movies'; TRACK_ID = id;
   TRACKSTATE = {
     audio: data.tracks.filter(t => t.type === 'audio').map(t => ({ ...t })),
@@ -1070,10 +1100,13 @@ async function renderDetail(id) {
           <button class="btn danger" onclick="doFinalize(${id}, '${esc(title)}')" ${s4 === 'active' ? '' : 'disabled'}>Delete original…</button>
           <button class="btn" onclick="doRename(${id})" ${m.tmdb_id ? '' : 'disabled'}>Rename only (keep original)</button>
         </div>`)}
+      <div id="cmpbox">${compareHtml(m)}</div>
     </div></div>`;
   wireStepToggles();
   window._m = m;
   if (running) watchMovieJob(id);
+  const cj = liveCompareJob(id);
+  if (cj) watchJob(cj.id, id);
 }
 
 // A 'done' step collapses its body; this makes the header reopen it. Must run
@@ -1314,6 +1347,7 @@ function jobProgressHtml() {
     <div class="bar" role="progressbar" aria-valuenow="${Math.round(j.progress || 0)}" aria-valuemin="0" aria-valuemax="100"><div class="g-acc" style="width:${j.progress || 0}%"></div></div></div>`;
 }
 function paintDetailJob() {
+  paintCompare(false);
   if (!CURID || !window._m || !INFLIGHT.includes(window._m.status)) return;
   const el = document.getElementById('step3body');
   if (el) { const h = jobProgressHtml(); if (h) el.innerHTML = h; }
@@ -1351,8 +1385,159 @@ async function reapWatched() {
     if (j && j.kind === 'sample') {
       SAMPLES = await api(`/api/movies/${w.ownerId}/samples`).catch(() => []);
       refreshStep3();
+    } else if (j && j.kind === 'compare') {
+      if (j.status === 'failed') toast(`Comparison failed — see logs/job-${j.id}.log`, true);
+      CMP = await api(`/api/movies/${w.ownerId}/compare`).catch(() => CMP);
+      paintCompare(true);
     } else renderDetail(w.ownerId);
   }
+}
+
+// ---------- compare original vs encode ----------
+// Stills and 6 s clips of both versions at the same timestamps, made on request in /var/tmp and deleted when
+// Antonio approves. HEVC clips are bit-exact copies (Safari); H.264 ones play anywhere (same SDR path both sides).
+let CMPVIEW = null;   // {i, tab:'frames'|'video', layout:'sbs'|'ab', ab:'orig'|'enc', full, fmt:'hevc'|'h264'}
+const cmpFile = (id, name) => `/api/movies/${id}/compare/file?name=${encodeURIComponent(name)}`;
+const fmtT = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+// "1:02:30, 45:10, 3000" -> seconds
+const parseTimes = v => (v || '').split(',').map(x => x.trim()).filter(Boolean)
+  .map(x => x.split(':').reduce((a, p) => a * 60 + Number(p), 0)).filter(n => Number.isFinite(n) && n >= 0);
+const liveCompareJob = id => JOBS.find(x => x.movie_id === id && x.kind === 'compare' && (x.status === 'running' || x.status === 'queued'));
+const hevcPlays = () => !!document.createElement('video').canPlayType('video/mp4; codecs="hvc1.2.4.L153.B0"');
+
+function compareHtml(m) {
+  if (!CMP || !CMP.available) return '';
+  const head = '<span class="lbl">ORIGINAL VS ENCODE — SCENE BY SCENE</span><span class="sp"></span>';
+  if (liveCompareJob(m.id)) return `<div class="cmp"><div class="cmphead">${head}</div>${jobProgressHtml()}</div>`;
+  const man = CMP.manifest;
+  if (!man) return `<div class="cmp"><div class="cmphead">${head}
+      <label class="visually-hidden" for="cmpTimes">Extra scene times</label>
+      <input id="cmpTimes" placeholder="extra times (optional): 1:02:30, 45:10">
+      <button class="btn primary" onclick="runCompare(${m.id})">Compare</button></div>
+    <div class="cmpnote">8 scenes spread over the film, plus yours. ~20 min and ~3 GB in /var/tmp (4K); deleted when you approve, or after 24 h. The original stays in .recycle.</div></div>`;
+  const cards = man.scenes.map((sc, i) => {
+    const o = sc.files.orig || {}, e = sc.files.enc || {};
+    const img = (f, alt) => f ? `<img loading="lazy" src="${cmpFile(man.movie_id, f)}" alt="${alt}">` : '<img alt="">';
+    return `<div class="cmpcard" role="button" tabindex="0" aria-label="Scene ${sc.n} at ${fmtT(sc.t)}" onclick="openScene(${i})">
+      <div class="pair">${img(o['thumb.jpg'], 'original')}${img(e['thumb.jpg'], 'encode')}</div>
+      <div class="meta"><span>${fmtT(sc.t)}</span><span class="${sc.misaligned ? 'bad' : ''}">${sc.ssim != null ? 'SSIM ' + sc.ssim.toFixed(3) : 'SSIM ?'}${sc.misaligned ? ' · misaligned?' : ''}</span></div></div>`;
+  }).join('');
+  return `<div class="cmp"><div class="cmphead">${head}
+      <span class="cmpnote" style="margin:0">left original · right encode · ${esc(man.created)}</span>
+      <button class="btn fine" onclick="approveCompare(${man.movie_id})">Approve &amp; delete</button></div>
+    ${man.warnings.length ? `<div class="cmpwarn">${man.warnings.map(esc).join('<br>')}</div>` : ''}
+    <div class="cmpgrid">${cards}</div></div>`;
+}
+// force=false is the SSE tick: only repaint while a comparison is in flight, not the image grid every second
+function paintCompare(force) {
+  const el = document.getElementById('cmpbox');
+  if (!el || !window._m || !CURID) return;
+  if (force || liveCompareJob(CURID)) el.innerHTML = compareHtml(window._m);
+}
+async function runCompare(id) {
+  const times = parseTimes((document.getElementById('cmpTimes') || {}).value);
+  const r = await api(`/api/movies/${id}/compare`, { method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ times }) }).catch(e => { oops(e); throw e; });
+  toast(r.queued ? 'Comparison queued.' : 'Comparison started — scenes land here when done.');
+  watchJob(r.job_id, id);
+}
+async function approveCompare(id) {
+  const ok = await modal({ title: 'Approve & delete comparison', mode: 'plain', confirmLabel: 'Delete comparison',
+    html: 'Deletes the stills and clips in /var/tmp. The encode stays in the library and the original stays in .recycle.' });
+  if (!ok) return;
+  await api(`/api/movies/${id}/compare`, { method: 'DELETE' }).catch(oops);
+  CMP = await api(`/api/movies/${id}/compare`).catch(() => CMP);
+  paintCompare(true);
+}
+function openScene(i) {
+  CMPVIEW = { i, tab: 'frames', layout: 'sbs', ab: 'orig', full: false, fmt: hevcPlays() ? 'hevc' : 'h264' };
+  const root = document.getElementById('modal-root');
+  const returnFocus = document.activeElement;
+  root.innerHTML = `<div class="mback"><div class="mpanel wide" role="dialog" aria-modal="true" aria-labelledby="cmpTitle">
+    <div class="mhead" id="cmpTitle"></div><div class="mbody" id="cmpBody"></div>
+    <div class="mfoot"><button class="btn" onclick="sceneStep(-1)">← Prev</button><button class="btn" onclick="sceneStep(1)">Next →</button>
+      <button class="btn" id="cmpClose">Close</button></div></div></div>`;
+  const close = () => { document.removeEventListener('keydown', onKey, true); root.innerHTML = ''; CMPVIEW = null;
+    if (returnFocus && returnFocus.focus) returnFocus.focus(); };
+  const onKey = e => {
+    if (e.target && e.target.tagName === 'INPUT') return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if ((e.key === '1' || e.key === '2') && CMPVIEW.tab === 'frames') { CMPVIEW.ab = e.key === '1' ? 'orig' : 'enc'; CMPVIEW.layout = 'ab'; paintScene(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); sceneStep(e.key === 'ArrowLeft' ? -1 : 1); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  root.querySelector('.mback').onclick = e => { if (e.target === e.currentTarget) close(); };
+  document.getElementById('cmpClose').onclick = close;
+  paintScene();
+  document.getElementById('cmpClose').focus();
+}
+function sceneStep(d) {
+  const n = CMP.manifest.scenes.length;
+  CMPVIEW.i = (CMPVIEW.i + d + n) % n;
+  paintScene();
+}
+function cmpSet(k, v) { CMPVIEW[k] = v; paintScene(); }
+function paintScene() {
+  const man = CMP.manifest, sc = man.scenes[CMPVIEW.i], v = CMPVIEW, id = man.movie_id;
+  const f = (ver, k) => (sc.files[ver] || {})[k];
+  document.getElementById('cmpTitle').textContent =
+    `Scene ${sc.n}/${man.scenes.length} · ${fmtT(sc.t)} · ${sc.ssim != null ? 'SSIM ' + sc.ssim.toFixed(3) : 'SSIM ?'}${sc.misaligned ? ' · possibly misaligned' : ''}`;
+  const on = (k, val) => v[k] === val ? 'on' : '';
+  let bar = `<div class="cmpbar">
+    <button class="btn ${on('tab', 'frames')}" onclick="cmpSet('tab','frames')">Frames</button>
+    <button class="btn ${on('tab', 'video')}" onclick="cmpSet('tab','video')">Video</button><span style="width:12px"></span>`;
+  let body = '';
+  if (v.tab === 'frames') {
+    bar += `<button class="btn ${on('layout', 'sbs')}" onclick="cmpSet('layout','sbs')">Side by side</button>
+      <button class="btn ${on('layout', 'ab')}" onclick="cmpSet('layout','ab')">A/B (click, or keys 1/2)</button>
+      ${v.layout === 'ab' ? `<button class="btn ${v.full ? 'on' : ''}" onclick="cmpSet('full',${!v.full})">${v.full ? '100%' : 'Fit'}</button>` : ''}`;
+    const src = ver => f(ver, 'png') ? cmpFile(id, f(ver, 'png')) : '';
+    body = v.layout === 'sbs'
+      ? `<div class="cmpsbs"><figure><figcaption>ORIGINAL</figcaption><img src="${src('orig')}" alt="original frame"></figure>
+         <figure><figcaption>ENCODE</figcaption><img src="${src('enc')}" alt="encoded frame"></figure></div>`
+      : `<div class="cmpab ${v.full ? 'full' : ''}" onclick="cmpSet('ab','${v.ab === 'orig' ? 'enc' : 'orig'}')">
+         <span class="tag">${v.ab === 'orig' ? 'ORIGINAL' : 'ENCODE'}</span><img src="${src(v.ab)}" alt="${v.ab === 'orig' ? 'original' : 'encoded'} frame"></div>`;
+  } else {
+    const k = v.fmt === 'hevc' ? 'hevc.mp4' : 'h264.mp4';
+    bar += `<button class="btn ${on('fmt', 'hevc')}" onclick="cmpSet('fmt','hevc')" title="bit-exact copy; Safari / HEVC-capable browsers">HEVC exact</button>
+      <button class="btn ${on('fmt', 'h264')}" onclick="cmpSet('fmt','h264')" title="near-lossless SDR; any browser">H.264 SDR</button>
+      <span style="width:12px"></span><button class="btn" id="cmpPlay" onclick="cmpPlay()">Play</button>
+      <input type="range" id="cmpPos" min="0" max="${man.clip_s}" step="0.04" value="0" aria-label="Position in clip" oninput="cmpSeek(this.value)">`;
+    const vid = ver => f(ver, k) ? `<video id="cmpV${ver}" src="${cmpFile(id, f(ver, k))}" muted playsinline preload="auto"></video>` : '<div class="cmpnote">clip missing</div>';
+    body = `<div class="cmpsbs"><figure><figcaption>ORIGINAL</figcaption>${vid('orig')}</figure><figure><figcaption>ENCODE</figcaption>${vid('enc')}</figure></div>
+      ${v.fmt === 'hevc' && !hevcPlays() ? '<div class="cmpwarn">This browser does not report HEVC support; use H.264 SDR if the clips stay black.</div>' : ''}`;
+  }
+  document.getElementById('cmpBody').innerHTML = bar + '</div>' + body;
+  if (v.tab === 'video') cmpWire();
+}
+// Both clips start where T sits at the same offset: 0 for H.264 (exact seek), hevc_lead_s for the keyframe-cut copies
+// (their MP4 edit list starts them at T - lead). One slider and one button drive both.
+const cmpOff = () => CMPVIEW.fmt === 'hevc' ? (CMP.manifest.hevc_lead_s || 0) : 0;
+const cmpVids = () => ['orig', 'enc'].map(x => document.getElementById('cmpV' + x)).filter(Boolean);
+function cmpWire() {
+  const [a] = cmpVids();
+  cmpVids().forEach(el => el.addEventListener('loadedmetadata', () => { el.currentTime = cmpOff(); }, { once: true }));
+  if (!a) return;
+  a.addEventListener('ended', cmpPause);   // clips end a hair short of clip_s, so the timeupdate check can miss
+  a.addEventListener('timeupdate', () => {
+    const pos = a.currentTime - cmpOff(), p = document.getElementById('cmpPos');
+    if (p) p.value = Math.max(0, pos);
+    if (pos >= CMP.manifest.clip_s) cmpPause();
+    const b = cmpVids()[1];
+    if (b && !a.paused && Math.abs(b.currentTime - a.currentTime) > 0.08) b.currentTime = a.currentTime;
+  });
+}
+function cmpSeek(pos) { cmpPause(); cmpVids().forEach(el => { el.currentTime = cmpOff() + Number(pos); }); }
+function cmpPause() { cmpVids().forEach(el => el.pause()); const b = document.getElementById('cmpPlay'); if (b) b.textContent = 'Play'; }
+function cmpPlay() {
+  const vs = cmpVids();
+  if (!vs.length) return;
+  if (!vs[0].paused) { cmpPause(); return; }
+  const pos = Number((document.getElementById('cmpPos') || {}).value || 0);
+  const at = cmpOff() + (pos >= CMP.manifest.clip_s - 0.05 ? 0 : pos);
+  vs.forEach(el => { el.currentTime = at; el.play().catch(() => {}); });
+  document.getElementById('cmpPlay').textContent = 'Pause';
 }
 
 // ---------- finalize / rename / tmdb ----------

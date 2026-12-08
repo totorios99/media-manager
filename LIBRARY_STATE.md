@@ -59,6 +59,13 @@ Leídas del código, no de memoria: `suggest_tracks` en `scan.py`.
   o `Season NN` en las reconstruidas a mano (DBZ, DBS, FMAB). Jellyfin acepta las dos; no
   mezclarlas dentro de una serie.
 
+- **Comparar original contra encode** (Antonio 2026-12-08): desde el detalle de una película con encode verificado
+  y el original en `.recycle/Movies/`, "Compare" lanza un job `compare` en la cola principal (no espera al encode en
+  curso). Genera 8 escenas repartidas más las que pidas, con frame PNG, clip H.264 SDR y copia exacta HEVC de cada
+  versión, en `/var/tmp/mm-compare/<id>/` (Raiders 4K: 20 min, 2.8 GB). "Approve & delete" borra **solo** esa carpeta;
+  el original sigue en `.recycle`. Sin aprobar, caduca en 24 h. Se congela si alguien está viendo. El DV perfil 5 se
+  ve con colores aproximados en ambos lados (no hay Vulkan para aplicar el RPU).
+
 ## Trampas medidas, no supuestas
 
 - `format.duration` es el máximo de TODAS las pistas. Para saber si un vídeo

@@ -19,8 +19,10 @@ def test_heavy_trees_takes_descendants_only_of_jobs():
              20: (1, "/usr/bin/jellyfin"), 21: (20, "ffmpeg -i /srv/x.mkv"),               # Jellyfin's own transcode
              30: (1, "uvx ffsubsync /srv/m.mkv -i a.srt"), 31: (30, "ffmpeg -loglevel fatal -i /srv/m.mkv"),
              40: (1, "python -u playback_guard.py"),
-             50: (1, "/usr/bin/zsh -c grep f6_series.py log"), 51: (50, "grep f6_series.py log")}   # my own shell
-    assert g.heavy_trees(table, me=40) == {10, 11, 12, 30, 31}, g.heavy_trees(table, me=40)
+             50: (1, "/usr/bin/zsh -c grep f6_series.py log"), 51: (50, "grep f6_series.py log"),   # my own shell
+             60: (1, "/home/a/mm/.venv/bin/python /home/a/mm/compare.py run 158 /o.mkv /e.mkv 6918"),
+             61: (60, "ffmpeg -v error -ss 3000 -i /o.mkv -c:v libx264 /var/tmp/mm-compare/158/s01.orig.h264.mp4")}
+    assert g.heavy_trees(table, me=40) == {10, 11, 12, 30, 31, 60, 61}, g.heavy_trees(table, me=40)
     print("test_heavy_trees_takes_descendants_only_of_jobs OK")
 
 

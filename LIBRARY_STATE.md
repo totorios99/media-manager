@@ -163,9 +163,9 @@ el remux y avisa**. La copia caduca a los 7 días.
 8. **La Odisea: RF 18** (Antonio 2026-11-23, tras ver las muestras). Las 9 muestras (jobs
    2097-2105) dieron 3-22 Mbps de video a RF 18 contra 81-85 del original en esas escenas;
    VMAF RF 16 vs RF 20 difiere < 1 punto (7843: 98.5/97.6; 3539: 87.4/86.6). El objetivo de
-   42-45 Mbps queda descartado: ningún RF probado llega ahí y no hace falta. Encode job 2107
-   (RF 18, auto_finalize) encolado detrás de The Forever Purge (2106); sigue en HOLD para el
-   timer horario.
+   42-45 Mbps queda descartado: ningún RF probado llega ahí y no hace falta. **Hecho**: job 2111
+   verificado el 2026-11-29 (89.1 → 12.4 GB, HDR10 conservado, decode limpio en 5/50/95 %); el
+   original está en `.recycle/Movies/`. Sigue en HOLD: el timer horario no la vuelve a encolar.
 9. **Toy Story 5 no se comprime nunca** (Antonio 2026-11-20): conserva su Dolby Vision
    Profile 7 FEL completo (BL+EL+RPU; confirmado con dovi_tool 2.3.4 en `~/.local/bin`).
    Está en HOLD de `compress.py` de forma permanente.

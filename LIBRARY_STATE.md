@@ -187,6 +187,13 @@ el remux y avisa**. La copia caduca a los 7 días.
       (los vecinos son HEVC 1448x1080), pistas copiadas bit a bit.
     - Sin verificar: la sincronía latino↔video entre idiomas (correlación débil). Se asume la
       del pack. Si Antonio nota desfase de labios en estos tres, empezar por ahí.
+12. **Cuatro reemplazos en lugar de encodes** (Antonio 2026-12-09): 21 Jump Street, Snake Eyes,
+    Dead Man's Chest y Dallas Buyers Club tienen release dentro de su banda; homelab los baja
+    (lista con títulos exactos en el mensaje de Orca del 2026-12-09). Están en `HOLD` de
+    `compress.py`. Ninguno anuncia español y los cuatro actuales lo tienen: cada import quedará en
+    `graft` con ntfy "Injerto pendiente". **Injertar a mano** desde `.recycle/<carpeta>/` (método de
+    F4/DBZ 199: offset medido con `graft.measure_offset`, nunca a ciegas) antes de que la papelera,
+    ahora a 14 días, lo expire. Después, sacarlas del `HOLD` no hace falta: ya estarán bajo el techo.
 
 ## Incidente del 2026-09-18: corte de luz
 

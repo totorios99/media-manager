@@ -14,7 +14,6 @@ import json, os, sqlite3, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "compress.jsonl")
 MOVIES = os.environ.get("MEDIA_ROOT", "/srv/storage/Movies")
-CEILING = [(1600, 32e6), (700, 15e6), (0, 8e6)]          # (min height, video bps)
 QUALITY = 22                                             # HandBrake RF, the encode path's default
 MARGIN = 1.10                                            # 15.1 on a 15 Mbps ceiling is not worth a lossy pass
 # Never queued from here. The Odyssey (Antonio 2026-11-18): its own bitrate target, at an RF he picks from samples,
@@ -35,8 +34,11 @@ INFRA_FAILED = {2082, 2084, 2085, 2086, 2087, 2088, 2089, 2090, 2091, 2092, 2106
 SAMPLES = [("The Odyssey (2026)", s, q) for s in (2599, 3539, 7843) for q in (16, 18, 20)]
 
 
-def ceiling(height):
-    return next(c for h, c in CEILING if (height or 0) >= h)
+def ceiling(width, height):
+    """Video bps cap, by the server's own rule for what is 4K: width first. Height alone put Inception (3840x1598,
+    scope) under the 1080p cap of 15 Mbps and queued a 4K film that sits inside its band (2026-12-09)."""
+    import app
+    return app._BANDS[app._res_class(width or 0, height or 0)][0] * 1e6
 
 
 def video_bps(path):
@@ -65,16 +67,16 @@ def candidates(conn):
     # skipped too; queue that one by hand.
     encoded = {r[0] for r in conn.execute("SELECT movie_id FROM jobs WHERE kind='encode' AND status IN ('done','verified')")}
     out = []
-    for mid, folder, file, height, total in conn.execute(
-            "SELECT id, folder, file, height, bitrate FROM movies WHERE status='clean' AND file IS NOT NULL"):
+    for mid, folder, file, width, height, total in conn.execute(
+            "SELECT id, folder, file, width, height, bitrate FROM movies WHERE status='clean' AND file IS NOT NULL"):
         if mid in failed or mid in active or mid in encoded or folder in HOLD or not file.lower().endswith(".mkv"):
             continue
-        if total and total <= ceiling(height):     # the container total bounds the video: no header to read
+        if total and total <= ceiling(width, height):     # the container total bounds the video: no header to read
             continue
         path = os.path.join(MOVIES, folder, file)
         if not os.path.exists(path):
             continue
-        bps, cap = video_bps(path), ceiling(height)
+        bps, cap = video_bps(path), ceiling(width, height)
         if bps and bps > cap * MARGIN:
             out.append({"id": mid, "folder": folder, "bps": bps, "cap": cap, "size": os.path.getsize(path)})
     return sorted(out, key=lambda c: c["bps"] / c["cap"], reverse=True)   # furthest over the ceiling first
@@ -114,7 +116,8 @@ def queue_next(conn):
 
 
 if __name__ == "__main__":
-    assert ceiling(2160) == 32e6 and ceiling(1080) == 15e6 and ceiling(1038) == 15e6 and ceiling(480) == 8e6
+    assert ceiling(3840, 2160) == 32e6 and ceiling(1920, 1080) == 15e6 and ceiling(1920, 1038) == 15e6
+    assert ceiling(3840, 1598) == 32e6 and ceiling(720, 480) == 8e6     # scope 4K is 4K
     conn = sqlite3.connect(os.path.join(HERE, "media.db"))
     conn.row_factory = sqlite3.Row
     if "--run" not in sys.argv:

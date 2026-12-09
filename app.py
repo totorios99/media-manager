@@ -3330,6 +3330,9 @@ def _delete_original(conn, kind, owner_id):
             dst = os.path.join(graft.RECYCLE, os.path.relpath(old_path, os.path.dirname(_root_for(kind))))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             os.rename(old_path, dst)
+            # the recycle bin expires by mtime (Radarr, 14 days since 2026-12-09) and a rename keeps the file's
+            # own, months old: the original would go in the next cleanup instead of 14 days from now
+            os.utime(dst)
         else:
             os.remove(old_path)
     col = _owner_col(kind)

@@ -19,7 +19,10 @@ MARGIN = 1.10                                            # 15.1 on a 15 Mbps cei
 # Never queued from here. The Odyssey (Antonio 2026-11-18): its own bitrate target, at an RF he picks from samples,
 # not RF 22. Toy Story 5 (Antonio 2026-11-20): stays uncompressed for good, to keep its full Dolby Vision P7
 # (BL+EL+RPU); a permanent decision, not a temporary hold.
-HOLD = {"The Odyssey (2026)", "Toy Story 5 (2026)"}
+HOLD = {"The Odyssey (2026)", "Toy Story 5 (2026)",
+        # Antonio 2026-12-09: a better release exists, homelab grabs it instead of us encoding these
+        "21 Jump Street (2012)", "Snake Eyes G.I. Joe Origins (2021)",
+        "Pirates of the Caribbean Dead Man's Chest (2006)", "Dallas Buyers Club (2013)"}
 # Failed encodes that say nothing about the film: Rocky IV (2082) died in the 2026-11-04 crash, the other nine had
 # their tmux killed with mm-compress.service's cgroup at second 0 (fixed in c465569). The Forever Purge (2106) died
 # at 49 % in the 2026-11-23 22:46 power cut; The Odyssey (2107) launched at boot before /srv/storage was mounted.

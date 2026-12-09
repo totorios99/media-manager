@@ -18,6 +18,7 @@ def main():
     os.makedirs(folder)
     old, out = os.path.join(folder, "F (2000).mkv"), os.path.join(folder, ".F (2000).hevc.mkv")
     open(old, "wb").write(b"o" * 2000)
+    os.utime(old, (1e9, 1e9))                       # an old file, like every original
     open(out, "wb").write(b"n" * 1000)
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
@@ -34,6 +35,8 @@ def main():
     app._delete_original(c, "movie", 1)
     kept = os.path.join(TMP, ".recycle", "Movies", "F (2000)", "F (2000).mkv")
     assert open(kept, "rb").read() == b"o" * 2000, "original not in .recycle"
+    import time
+    assert time.time() - os.path.getmtime(kept) < 60, "recycle clock must start at the move, not the file's age"
     assert open(os.path.join(folder, "F (2000).mkv"), "rb").read() == b"n" * 1000, "encode not in place"
     assert app._lane("encode") == app._lane("sample") == "encode" and app._lane("remux") == app._lane("propedit") == "main"
     assert app.SAMPLE_RE.search(".F.sample.rf20.t3605.mkv").groups() == ("20", "3605")

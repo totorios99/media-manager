@@ -146,8 +146,14 @@ el remux y avisa**. La copia caduca a los 7 días.
 
 ## Pendiente
 
-1. **Cable SATA** (el disco de la biblioteca sigue por USB 2.0): esperando la señal de
-   Antonio. Detrás va la pasada de remux; cifras y orden en `PLAN-CONVENCION.md`.
+1. **Normalización por el puente USB** (Antonio 2026-12-09: se trabaja por USB con las pausas de
+   siempre; no hay cable SATA en el camino). F6 ya corre cada noche en `library-maint` y su plan
+   da 0 trabajo: 1267/1267 episodios y las películas en `skip conform`. Lo que la auditoría aún
+   cuenta no es remux: el orden (D1, no se reescribe), la variante es-419 de los españoles sin
+   evidencia (P1 se aplicó el 2026-10-31, 791 pistas; quedan los `unknown`) y subtítulos que
+   ningún proveedor ha dado (Bazarr/OCR). `.recycle` purgado el 2026-12-09 (293 GB) tras validar
+   cada original contra la biblioteca (pistas, duración, decode en 5/50/95 %). Radarr y Sonarr
+   tienen `recycleBinCleanupDays: 0`: nada se borra solo.
 2. **Lat-Team** (`lat-team.com`, solo API key): el tracker de doblaje latino. Necesita
    cuenta de Antonio. Lista de espera completa en la nota de Prowlarr de homelab.
 3. **One-Punch Man en latino**: no existe hoy en ningún indexador. T2 lo tiene porque

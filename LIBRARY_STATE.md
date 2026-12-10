@@ -200,7 +200,11 @@ el remux y avisa**. La copia caduca a los 7 días.
     - **Dead Man's Chest: hecho 2026-12-09.** +5,1 ms constante; español verificado (+5,0 ms, pico 1,000), remux
       2119, DV perfil 8 conservado. 50,2 → 28,7 GB. El release no traía subtítulos en español: latino (1207) y
       forzados (3) extraídos del original como sidecars `es-MX`, filtro ok (−0,08 s, sin cambios).
-    - Pendientes: 21 Jump Street y Snake Eyes (sin peers el 2026-12-09). Herramienta: `graft_apply.py`.
+    - **21 Jump Street: hecho 2026-12-10.** Release x265-E (gana DV perfil 8). Inglés nuevo (TrueHD) vs viejo (AC-3)
+      +30,5..+32,1 ms en 4/5 puntos; español TrueHD Atmos injertado y verificado (+30,6..+31,0 ms, pico ≥ 0,97),
+      remux 2120. 43,6 → 27,4 GB. El release solo traía PGS: SRT latino (1983) e inglés (1858) extraídos del
+      original como sidecars; el latino pasó el filtro con −0,12 s. F6 nocturno los incrusta y quita los PGS.
+    - Pendiente: Snake Eyes (sin peers el 2026-12-10). Herramienta: `graft_apply.py`.
 
 ## Incidente del 2026-09-18: corte de luz
 

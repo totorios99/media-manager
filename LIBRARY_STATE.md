@@ -194,6 +194,13 @@ el remux y avisa**. La copia caduca a los 7 días.
     `graft` con ntfy "Injerto pendiente". **Injertar a mano** desde `.recycle/<carpeta>/` (método de
     F4/DBZ 199: offset medido con `graft.measure_offset`, nunca a ciegas) antes de que la papelera,
     ahora a 14 días, lo expire. Después, sacarlas del `HOLD` no hace falta: ya estarán bajo el techo.
+    - **Dallas Buyers Club: hecho 2026-12-09.** WEB-DL AMZN 15 s más largo que el BluRay; inglés nuevo vs viejo
+      −1486..−1506 ms en los 12 puntos con pico ≥ 0,45 (de 24), mediana −1497,5. Español injertado verificado
+      (−1498 ms, pico 1,000 en 5 puntos), remux 2118. 17,1 → 9,4 GB.
+    - **Dead Man's Chest: hecho 2026-12-09.** +5,1 ms constante; español verificado (+5,0 ms, pico 1,000), remux
+      2119, DV perfil 8 conservado. 50,2 → 28,7 GB. El release no traía subtítulos en español: latino (1207) y
+      forzados (3) extraídos del original como sidecars `es-MX`, filtro ok (−0,08 s, sin cambios).
+    - Pendientes: 21 Jump Street y Snake Eyes (sin peers el 2026-12-09). Herramienta: `graft_apply.py`.
 
 ## Incidente del 2026-09-18: corte de luz
 

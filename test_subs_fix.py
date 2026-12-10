@@ -9,7 +9,12 @@ import subs_clean as sc  # noqa: E402
 
 SRT = ("1\n00:00:05,000 --> 00:00:06,000\nHola\n\n"
        "2\n00:06:22,000 --> 00:06:30,000\nwww.SUBTITULOS.es\n-DIFUNDE LA PALABRA-\n\n"
-       "3\n00:10:00,000 --> 00:10:02,000\nAdiós\n")
+       "3\n00:10:00,000 --> 00:10:02,000\nAdiós\n\n"
+       # a real track is hundreds of cues: below app.SYNC_MIN_CUES the timing is not measured at all
+       + "".join(f"{n}\n00:{11 + n}:00,000 --> 00:{11 + n}:02,000\nLínea {n}\n\n" for n in range(4, 24)))
+FORCED = ("1\n00:00:55,180 --> 00:01:00,310\nPIRATAS DEL CARIBE\n\n"
+          "2\n00:01:01,853 --> 00:01:06,316\nEL COFRE DE LA MUERTE\n\n"
+          "3\n00:35:04,477 --> 00:35:06,021\nPIMENTÓN\n")
 
 
 def fake(truth_first):
@@ -43,6 +48,14 @@ def main():
     # second pass on a clean, in-time file changes nothing and keeps the first .orig
     r2 = app._fix_subtitle(srt, fake(6.93))
     assert r2["written"] is False and open(srt + ".orig", encoding="utf-8").read() == SRT
+
+    # a 3-cue forced track: measuring it gives noise (Dead Man's Chest: "speed 1.099"); kept as it is, never rejected
+    forced = os.path.join(season, "Show - S01E01.es-MX.forced.srt")
+    open(forced, "w", encoding="utf-8").write(FORCED)
+    nonsense = lambda media, path: (56.79, 1.099)
+    r3 = app._fix_subtitle(forced, nonsense)
+    assert r3["status"] == "ok" and not r3["written"] and os.path.exists(forced), r3
+    assert open(forced, encoding="utf-8").read() == FORCED and not os.path.exists(forced + ".orig")
 
     # Bazarr's container path maps onto the host path; other paths are left alone
     assert app._host_subtitle_path("/data/Shows/X/a.srt") == "/srv/storage/Shows/X/a.srt"

@@ -2364,6 +2364,9 @@ def _adopt_orphan_subtitle(srt):
     return target
 
 
+SYNC_MIN_CUES = 20    # below this a subtitle's timing is not measured (a forced track is usually 2-15 cues)
+
+
 def _fix_subtitle(srt, measure_fn=None, linear=False):
     """subs_clean.fix on a Bazarr sidecar, in place. The original is kept once as
     <name>.srt.orig (Jellyfin and Bazarr both ignore that extension). A result that
@@ -2392,6 +2395,22 @@ def _fix_subtitle(srt, measure_fn=None, linear=False):
     media = _media_for_subtitle(real)
     if not media:
         raise ValueError(f"no video next to {real!r}")
+    # A handful of cues (a forced track: title cards and a sign or two) cannot be measured: the fit returns noise,
+    # and Dead Man's Chest's 3-cue forced sidecar, cut from the file it was timed for, came back "non-standard speed
+    # 1.0990" and went to .recycle (2026-12-09). Clean ads, leave the timing alone, never reject on timing.
+    cues = subs_clean.parse(subs_clean.decode(open(real, "rb").read()))
+    if len(cues) < SYNC_MIN_CUES:
+        kept, removed = subs_clean.strip_ads(cues)
+        if removed:
+            tmp = os.path.join(os.path.dirname(real), "." + os.path.basename(real) + ".fix.tmp")
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(subs_clean.render(kept))
+            if not os.path.exists(real + ".orig"):
+                shutil.copy2(real, real + ".orig")
+            shutil.copymode(real, tmp)
+            os.replace(tmp, real)
+        return {"status": "ok", "ads": len(removed), "action": f"{len(cues)} cues: too few to measure, timing kept",
+                "offset": 0.0, "factor": 1.0, "text": None, "written": bool(removed), "media": media}
     r = subs_clean.fix(media, real, measure_fn, linear=linear)
     if r["status"] != "ok":
         return {**r, "written": False, "media": media}

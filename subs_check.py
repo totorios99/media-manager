@@ -1,7 +1,8 @@
 """Embedded text subtitles: no ads, in sync (Antonio, 2026-10-11: "sin anuncios en los subs, todo bien sincronizado").
 
     subs_check.py                         # plan: which files would be read
-    subs_check.py --run [--limit N] [--match REGEX] [--ignore-window]
+    subs_check.py --run [--limit N] [--match REGEX] [--ignore-window] [--force]
+    --force (only with --match): read the matching files again even if a past run passed them; for a new ad rule.
 
 The ad sweep of 2026-10-01 read sidecars only; the 2567 text tracks inside the MKVs were never checked.
 Per file (one mkvextract for all its SubRip tracks in spa/eng):
@@ -163,7 +164,7 @@ def backup_retimed(path, decisions, rep, root=BACKUP):
     return out
 
 
-def main(run, limit, match, ignore_window):
+def main(run, limit, match, ignore_window, force=False):
     import shutil
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
@@ -177,7 +178,9 @@ def main(run, limit, match, ignore_window):
             # on 15 of them, 14 were in sync (PIPELINE_GAPS 10-31)
             if r["status"] in ("ok", "clean") and not ((r.get("sync") or {}).get("unfixed") and r.get("measure") != "vad"):
                 done.add((r["path"], r["size"]))
-    todo = [x for x in targets(conn) if (x[2], os.path.getsize(x[2])) not in done
+    if force and not match:
+        raise SystemExit("--force needs --match: it would read the whole library again")
+    todo = [x for x in targets(conn) if (force or (x[2], os.path.getsize(x[2])) not in done)
             and not same_refusal(refused.get(x[2], {}), x[2], fp) and (not match or re.search(match, x[2]))]
     conn.close()
     print(len(todo), "files to read", flush=True)
@@ -230,4 +233,4 @@ def main(run, limit, match, ignore_window):
 if __name__ == "__main__":
     a = sys.argv[1:]
     main("--run" in a, int(a[a.index("--limit") + 1]) if "--limit" in a else 0,
-         a[a.index("--match") + 1] if "--match" in a else None, "--ignore-window" in a)
+         a[a.index("--match") + 1] if "--match" in a else None, "--ignore-window" in a, "--force" in a)

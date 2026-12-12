@@ -344,6 +344,27 @@ def test_windows_leave_the_opening_song_out_of_the_measure():
     print("test_windows_leave_the_opening_song_out_of_the_measure OK")
 
 
+
+def test_fansub_banner_block_goes_dialogue_stays():
+    """Mr. Robot S01E03 at 5:06: banner, episode card, translator and corrector, all bold (Antonio 2026-12-12)."""
+    srt = ("72\n00:05:01,422 --> 00:05:04,090\nPor favor, ya es suficiente. Basta.\n\n"
+           "73\n00:05:06,728 --> 00:05:11,723\n<b>-=[ TheSubFactory ]=-\nOrgullosamente Presenta:</b>\n\n"
+           "74\n00:05:16,730 --> 00:05:21,725\n<b>Mr. Robot • S01E03\n\"eps.1.2_d3bug.mkv\"</b>\n\n"
+           "75\n00:05:26,731 --> 00:05:31,726\n<b>Traducido por: elixirgam •\nCovertWhisper • c.oper • la_bestia1962</b>\n\n"
+           "76\n00:05:36,769 --> 00:05:41,764\n<b>Corregido por:\nla_bestia1962</b>\n\n"
+           "77\n00:05:55,022 --> 00:05:56,810\n<i>La mayoría de los codificadores\npiensan que el programa de depuración</i>\n\n"
+           "78\n00:20:00,000 --> 00:20:02,000\n<b>¡CORRE!</b>\n")
+    kept, removed = sc.strip_ads(sc.parse(srt))
+    texts = [t for _, _, t in kept]
+    assert texts[0].startswith("Por favor") and texts[1].startswith("<i>La mayoría"), texts
+    assert "<b>¡CORRE!</b>" in texts, "bold dialogue far from a banner stays"
+    assert len(kept) == 3 and not any("Traducido" in t or "Corregido" in t or "TheSubFactory" in t for t in texts)
+    # a translator credit with no banner still stays (Spider-Man, 2026-11-30)
+    alone = "1\n00:30:00,000 --> 00:30:03,000\nTraducción de subtítulos por: Miguel\n"
+    assert len(sc.strip_ads(sc.parse(alone))[0]) == 1
+    print("test_fansub_banner_block_goes_dialogue_stays OK")
+
+
 if __name__ == "__main__":
     test_windows_leave_the_opening_song_out_of_the_measure()
     test_settle_windows_falls_back_to_a_reference_sub()
@@ -365,3 +386,4 @@ if __name__ == "__main__":
     test_english_credits()
     test_segment_fit_cuts_at_the_eyecatch()
     test_settle_windows_repairs_a_global_fit_or_refuses()
+    test_fansub_banner_block_goes_dialogue_stays()

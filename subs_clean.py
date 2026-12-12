@@ -39,6 +39,12 @@ WEAK = re.compile(r"sincronizad[oa] por|edici[oó]n final por|corregid[oa] por|"
 # lines, so a long gap before its credit means nothing.
 TRANSLATOR = re.compile(r"traducc?id[oa] por|traducci[oó]n por|subtitulad[oa] por|subt[ií]tulos por", re.I)
 HANDLE = re.compile(r"(?<!\w)@\w")
+# A fansub's own title block, not a provider's: "-=[ TheSubFactory ]=- Orgullosamente Presenta:", then the episode
+# card, "Traducido por" and "Corregido por", every cue in bold, right after the cold open (Mr. Robot S01E03 at 5:06,
+# Antonio 2026-12-12). The banner names no site, so STRONG misses it, and the translator rule keeps the credit.
+# The banner goes, and so does every cue that follows within BANNER_S and is bold from end to end.
+BANNER = re.compile(r"orgullosamente presentan?|-=\[[^\]]{2,40}\]=-", re.I)
+BANNER_S = 60
 EDGE_S = 90
 STRAY_S = 1800
 FULL_TRACK = 200      # cues
@@ -85,8 +91,14 @@ def strip_ads(cues):
     """-> (kept, removed). A cue loses only the lines that match; if dialogue is left in
     the same cue it stays. removed = [(start, line)] so the caller can log what went."""
     end = cues[-1][1] if cues else 0
-    kept, removed, last = [], [], None
+    kept, removed, last, banner_until = [], [], None, -1.0
     for a, b, text in cues:
+        bold = re.fullmatch(r"\s*<b>.*</b>\s*", text, re.S) is not None
+        if BANNER.search(text) or (a <= banner_until and bold):
+            if BANNER.search(text):
+                banner_until = a + BANNER_S
+            removed.extend((a, ln.strip()) for ln in text.split("\n"))
+            continue
         edge = a < EDGE_S or a > end - EDGE_S
         stray = len(cues) >= FULL_TRACK and last is not None and a - last > STRAY_S
         promo = STRONG.search(text) or LINK.search(text) or HANDLE.search(text)

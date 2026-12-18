@@ -206,9 +206,10 @@ el remux y avisa**. La copia caduca a los 7 días.
       original como sidecars; el latino pasó el filtro con −0,12 s. F6 nocturno los incrusta y quita los PGS.
     - **Snake Eyes: hecho 2026-12-17.** Release x265-E (23,8 GB, mismos frames que el remux). Inglés nuevo (TrueHD) vs
       viejo (AC-3) +13,6..+13,9 ms en 3 puntos (pico ≥ 0,98); español AC-3 injertado y verificado (+14,0 ms, pico 1,000
-      en 5), remux 2121. 49,5 → 23,6 GB. SRT latino (814) extraído del original como sidecar. El filtro lo reescribió
-      con una rampa "reference piecewise" de −200 a +337 ms contra el SRT inglés del release: imposible en el mismo
-      corte, así que se restauró el original (copia del rechazado en `/var/tmp/se.es-MX.filtered-piecewise.srt`).
+      en 5), remux 2121. 49,5 → 23,6 GB. SRT latino (814) extraído del original como sidecar; el filtro lo corrigió
+      ("reference piecewise", −0,20 → +0,35 s de deriva contra el SRT inglés del BD) y esa corrección es buena: el
+      audio en 31/54 min pasa de −0,21/−0,30 s a −0,09/−0,11 s. Mismo video no implica subtítulo bien temporizado:
+      el SRT viejo ya venía con deriva.
 
 ## Incidente del 2026-09-18: corte de luz
 

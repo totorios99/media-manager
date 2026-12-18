@@ -204,7 +204,11 @@ el remux y avisa**. La copia caduca a los 7 días.
       +30,5..+32,1 ms en 4/5 puntos; español TrueHD Atmos injertado y verificado (+30,6..+31,0 ms, pico ≥ 0,97),
       remux 2120. 43,6 → 27,4 GB. El release solo traía PGS: SRT latino (1983) e inglés (1858) extraídos del
       original como sidecars; el latino pasó el filtro con −0,12 s. F6 nocturno los incrusta y quita los PGS.
-    - Pendiente: Snake Eyes (sin peers el 2026-12-10). Herramienta: `graft_apply.py`.
+    - **Snake Eyes: hecho 2026-12-17.** Release x265-E (23,8 GB, mismos frames que el remux). Inglés nuevo (TrueHD) vs
+      viejo (AC-3) +13,6..+13,9 ms en 3 puntos (pico ≥ 0,98); español AC-3 injertado y verificado (+14,0 ms, pico 1,000
+      en 5), remux 2121. 49,5 → 23,6 GB. SRT latino (814) extraído del original como sidecar. El filtro lo reescribió
+      con una rampa "reference piecewise" de −200 a +337 ms contra el SRT inglés del release: imposible en el mismo
+      corte, así que se restauró el original (copia del rechazado en `/var/tmp/se.es-MX.filtered-piecewise.srt`).
 
 ## Incidente del 2026-09-18: corte de luz
 
